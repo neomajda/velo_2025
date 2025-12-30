@@ -5,56 +5,90 @@ import matplotlib.pyplot as plt
 
 from model import State, run_simulation
 
-
 def parse_args():
-    """Parse command line arguments for serial parameter sweep.
 
-    Returns:
-        Parsed arguments containing:
-        - params: Path to CSV file with parameter combinations
-        - out_dir: Output directory for results
-        - plot: Boolean flag to generate plots after run
-        - smooth_window: Window size for smoothing timeseries (default: 1, no smoothing)
+    script_dir = Path(__file__).resolve().parent
+    default_params = script_dir / "params.csv"
+    default_out = script_dir / "resuluts_run_serial"
 
-    Note:
-        Use argparse.ArgumentParser to define all required and optional arguments
-    """
-    # TODO: Implement argument parsing
-    pass
-
+    parser = argparse.ArgumentParser(description="Simulation Velo 2025 - Serial Sweep")
+    parser.add_argument("--params", type=str, required=True, default=str(default_params))
+    parser.add_argument("--out_dir", type=str, default="./velo_2025/2_serial_param_sweep/output_serial")
+    parser.add_argument("--plot", action="store_true")
+    parser.add_argument("--smooth_window", type=int, default=1)
+    return parser.parse_args()
 
 def main():
-    """Main function to run serial parameter sweep.
+    args = parse_args()
+    
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    
+    print(f"Lecture des paramètres depuis : {args.params}")
+    
+    try:
+        params_df = pd.read_csv(args.params)
+    except FileNotFoundError:
+        print(f"Erreur : Le fichier {args.params} n'existe pas.")
+        return
 
-    This function should:
-    1. Parse command line arguments
-    2. Read parameter combinations from CSV file
-    3. Run simulations serially for each parameter combination
-    4. Collect and aggregate results
-    5. Save aggregated results to CSV files
-    6. Optionally generate plots
+    all_metrics = []
 
-    Expected parameter CSV columns:
-    - init_mailly: Initial bikes at Mailly
-    - init_moulin: Initial bikes at Moulin
-    - steps: Number of simulation steps
-    - p1: Probability Mailly->Moulin
-    - p2: Probability Moulin->Mailly
-    - seed: Random seed
+    print(f"Lancement de {len(params_df)} simulations...")
+    
+    for i, row in params_df.iterrows():
+        run_id = i + 1
+        
+        init_mailly = int(row['init_mailly'])
+        init_moulin = int(row['init_moulin'])
+        steps = int(row['steps'])
+        p1 = float(row['p1'])
+        p2 = float(row['p2'])
+        seed = int(row['seed'])
 
-    Output files:
-    - metrics.csv: Aggregated metrics for all runs
-    - Optional plots: PNG files for timeseries and metrics visualization
+        df, metrics = run_simulation(
+            initial_mailly=init_mailly,
+            initial_moulin=init_moulin,
+            steps=steps,
+            p1=p1,
+            p2=p2,
+            seed=seed
+        )
 
-    Note:
-        - Process each row in the parameters file as a separate simulation run
-        - Add run_id to track individual simulations
-        - **OPTIONAL**: plot timeseries for both stations
-        - **OPTIONAL**: Handle smoothing for timeseries plots if requested
-    """
-    # TODO: Implement serial parameter sweep workflow
-    pass
+        metrics['run_id'] = run_id
+        metrics.update(row.to_dict()) 
+        all_metrics.append(metrics)
 
+        if args.plot:
+            plt.figure(figsize=(10, 6))
+            
+            if args.smooth_window > 1:
+                data_mailly = df['mailly'].rolling(window=args.smooth_window).mean()
+                data_moulin = df['moulin'].rolling(window=args.smooth_window).mean()
+                title_suffix = f"(Lissé {args.smooth_window})"
+            else:
+                data_mailly = df['mailly']
+                data_moulin = df['moulin']
+                title_suffix = ""
+
+            plt.plot(df['time'], data_mailly, label='Mailly')
+            plt.plot(df['time'], data_moulin, label='Moulin')
+            
+            plt.xlabel('Temps')
+            plt.ylabel('Nombre de vélos')
+            plt.title(f'Simulation Run #{run_id} {title_suffix}')
+            plt.legend()
+            plt.grid(True)
+            
+            plot_filename = out_dir / f"run_{run_id}.png"
+            plt.savefig(plot_filename)
+            plt.close()
+
+    results_df = pd.DataFrame(all_metrics)
+    metrics_file = out_dir / "metrics.csv"
+    results_df.to_csv(metrics_file, index=False)
+    
+    print(f"Terminé ! Résultats globaux sauvegardés dans : {metrics_file}")
 
 if __name__ == "__main__":
     main()

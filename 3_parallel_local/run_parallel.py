@@ -3,57 +3,62 @@ from pathlib import Path
 import multiprocessing as mp
 import pandas as pd
 import matplotlib.pyplot as plt
-
 from model import State, run_simulation
 
-
 def parse_args():
-    """Parse command line arguments for parallel parameter sweep.
+    script_dir = Path(__file__).resolve().parent
+    default_params = script_dir / "params.csv"
+    default_out = script_dir / "results_run_parallel"
 
-    Returns:
-        Parsed arguments containing:
-        - params: Path to CSV file with parameter combinations
-        - out_dir: Output directory for results
-        - workers: Number of worker processes ('auto' for automatic detection)
-        - plot: Boolean flag to generate plots after run
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--params", type=str, default=str(default_params))
+    parser.add_argument("--out_dir", type=str, default=str(default_out))
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--plot", action="store_true")
+    return parser.parse_args()
 
-    Note:
-        Use argparse.ArgumentParser to define all required and optional arguments
-    """
-    # TODO: Implement argument parsing
-    pass
-
+def worker_task(row_dict):
+    try:
+        state = run_simulation(
+            steps=int(row_dict["steps"]),
+            p1=float(row_dict["p1"]),
+            p2=float(row_dict["p2"]),
+            initial_mailly=int(row_dict["init_mailly"]),
+            initial_moulin=int(row_dict["init_moulin"]),
+            seed=int(row_dict["seed"])
+        )
+        
+        result = row_dict.copy()
+        if hasattr(state, "__dict__"):
+            result.update(state.__dict__)
+        return result
+    except Exception as e:
+        print(f"Error: {e}")
+        return None
 
 def main():
-    """Main function to run parallel parameter sweep using multiprocessing.
-
-    This function should:
-    1. Parse command line arguments
-    2. Read parameter combinations from CSV file
-    3. Set up parallel processing with appropriate number of workers
-    4. Submit simulation jobs to worker processes
-    5. Collect results as they complete
-    6. Aggregate and save results
-    7. Optionally generate plots
-
-    Expected parameter CSV columns:
-    - steps: Number of simulation steps
-    - p1: Probability Mailly->Moulin
-    - p2: Probability Moulin->Mailly
-    - init_mailly: Initial bikes at Mailly
-    - init_moulin: Initial bikes at Moulin
-    - seed: Random seed
-
-    Output files:
-    - metrics.csv: Aggregated metrics for all runs
-    - Optional plots: PNG files for timeseries and metrics visualization
-
-    Note:
-        - Use multiprocessing for parallel processing
-    """
-    # TODO: Implement parallel parameter sweep workflow
-    pass
-
+    args = parse_args()
+    
+    params_path = Path(args.params)
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    
+    df = pd.read_csv(params_path)
+    tasks = [row.to_dict() for _, row in df.iterrows()]
+    
+    with mp.Pool(processes=args.workers) as pool:
+        results = pool.map(worker_task, tasks)
+    
+    results = [r for r in results if r is not None]
+    
+    if results:
+        results_df = pd.DataFrame(results)
+        results_df.to_csv(out_dir / "metrics.csv", index=False)
+        
+        if args.plot:
+            results_df.hist(figsize=(10, 8))
+            plt.tight_layout()
+            plt.savefig(out_dir / "metrics_parallel.png")
 
 if __name__ == "__main__":
     main()
